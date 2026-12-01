@@ -416,10 +416,25 @@ reload_services() {
 	run espanso service restart
 }
 
+install_ssh_public_key() {
+	local source="$DEV_ENV_ROOT/env/.ssh/id_ed25519_sk.pub"
+	local destination="$HOME/.ssh/id_ed25519_sk.pub"
+
+	if [[ -e $destination || -L $destination ]]; then
+		return 0
+	fi
+
+	source_real_file_exists "$source"
+	validate_destination "$destination"
+	run mkdir -p -m 700 -- "$HOME/.ssh"
+	run cp -T --no-clobber -- "$source" "$destination"
+}
+
 install_full_environment() {
 	install_pi_environment
 	install_config_directories
 	install_explicit_mappings
+	install_ssh_public_key
 	migrate_legacy_wt
 	generate_completions
 	reload_services

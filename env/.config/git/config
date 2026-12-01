@@ -81,3 +81,6 @@
 
 [url "git@gitea:"]
 	insteadOf = https://git.housh.dev/
+
+[url "git@github.com:"]
+	pushInsteadOf = https://github.com/

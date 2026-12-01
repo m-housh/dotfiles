@@ -104,6 +104,14 @@ The wrapper uses its own repository directory as `DEV_ENV` and forwards options
 to `dev-env container`. The container profile installs a small set of shell and
 development configuration without workstation service actions.
 
+## YubiKey SSH identity
+
+The full profile installs the YubiKey's public key at
+`~/.ssh/id_ed25519_sk.pub` when that path is absent. OpenSSH uses it to
+select the matching key from the SSH agent, including with
+`IdentitiesOnly yes`. Plug in the YubiKey for authentication. The container
+profile relies on its existing SSH setup.
+
 ## Pi resources
 
 Both the full and container profiles install the portable Pi resources from

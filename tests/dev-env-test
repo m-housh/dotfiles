@@ -78,6 +78,7 @@ make_fixture() {
 	printf 'markdown\n' >"$source/env/.markdownlint.jsonc"
 	printf 'prettier\n' >"$source/env/.prettierrc.json"
 	cp -a -- "$ROOT/env/.pi" "$source/env/.pi"
+	cp -a -- "$ROOT/env/.ssh" "$source/env/.ssh"
 	mkdir -p -- "$source/env/.pi/agent/skills/discovered [new]"
 	printf '%s\n' 'name: discovered-without-manifest' >"$source/env/.pi/agent/skills/discovered [new]/SKILL.md"
 	printf '%s\n' '{"name":"discovered-without-manifest"}' >"$source/env/.pi/agent/themes/discovered new.json"
@@ -252,6 +253,8 @@ integration_case() {
 	printf '{"name":"local"}\n' >"$home/.pi/agent/themes/local.json"
 
 	run_installer "$case_root" --no-reload >"$case_root/output"
+	cmp -- "$case_root/source/env/.ssh/id_ed25519_sk.pub" "$home/.ssh/id_ed25519_sk.pub"
+	printf 'keep local SSH identity\n' >"$home/.ssh/id_ed25519_sk.pub"
 
 	assert_file_contains "$config/new [feature]/config * file" 'managed feature'
 	assert_absent "$config/new [feature]/stale"
@@ -319,6 +322,7 @@ integration_case() {
 
 	# A second installation must succeed and retain the same preservation policy.
 	run_installer "$case_root" full --no-reload >"$case_root/output-second"
+	assert_file_contains "$home/.ssh/id_ed25519_sk.pub" 'keep local SSH identity'
 	[[ $(grep -Fc 'systemctl <--user> <enable> <--now> <screenshot-cleanup.timer>' "$case_root/invocations") -eq 2 ]] || fail 'repeat install did not enable timer'
 	assert_exists "$config/herdr/sessions/live"
 	assert_exists "$config/hypr/local.conf"
