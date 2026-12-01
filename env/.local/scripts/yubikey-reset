@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Verified on michael-macmini: rebind the USB-C port controller alone after
+# Verified on the Asahi Mac mini: rebind the USB-C port controller alone after
 # suspend. Do not reset xhci or dwc3 first; they cannot recover this on their own.
 if [[ ${1:-} == --help && $# -eq 1 ]]; then
   echo 'Usage: yubikey-reset'
-  echo 'Recover the YubiKey on michael-macmini USB-C port 0 after sleep.'
+  echo 'Recover the YubiKey on the Asahi Mac mini USB-C port 0 after sleep.'
   echo 'Briefly disconnects everything on that port; requests sudo as needed.'
   exit 0
 fi
@@ -19,7 +19,10 @@ for command in uname readlink lsusb sudo tee sleep; do
   command -v "$command" >/dev/null || fail "Missing required command: $command"
 done
 
-[[ $(uname -n) == michael-macmini ]] || fail 'This recovery is specific to michael-macmini.'
+case $(uname -n) in
+  michael-mac-mini|michael-macmini) ;;
+  *) fail 'This recovery is specific to the Asahi Mac mini (michael-mac-mini or michael-macmini).' ;;
+esac
 driver=/sys/bus/i2c/drivers/tps6598x
 device=0-003f
 [[ $(readlink -e "/sys/bus/i2c/devices/$device/driver") == "$driver" ]] ||

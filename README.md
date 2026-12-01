@@ -292,7 +292,7 @@ workspace underneath.
 
 ## YubiKey recovery on the Asahi Mac mini
 
-If the YubiKey 5C Nano disappears from USB after sleep on `michael-macmini`, run:
+If the YubiKey 5C Nano disappears from USB after sleep on the Asahi Mac mini, run:
 
 ```bash
 yubikey-reset
@@ -302,7 +302,8 @@ pcsc_scan -r
 
 Before installing the updated scripts, run
 `./env/.local/scripts/yubikey-reset` from this repository instead.
-The command checks the machine and USB-C port mapping, skips the reset if a
+The command accepts the hostnames `michael-mac-mini` and `michael-macmini`. It
+checks the USB-C port mapping, skips the reset if a
 `1050:0407` YubiKey is already visible, and requests sudo to rebind only the
 `tps6598x` controller at `0-003f`. Everything on that USB-C port briefly
 disconnects. Keep this port dedicated to the YubiKey when using the command.

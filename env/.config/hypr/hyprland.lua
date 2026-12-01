@@ -172,11 +172,22 @@ local housecallProLaunch = pwa .. " \"" .. housecallPro .. "\""
 
 -- NOTE: legacy rule `workspace = special:hidden, invisible` has no Lua API field in 0.56.1,
 -- so it is intentionally omitted here. Revisit this after upgrading if Hyprland adds it.
-hl.workspace_rule({ workspace = "special:pass",     on_created_empty = pwa .. " \"https://pass.proton.me\"" })
-hl.workspace_rule({ workspace = "special:dispatch", on_created_empty = housecallProLaunch .. " && " .. housecallProLaunch })
-hl.workspace_rule({ workspace = "special:music",    on_created_empty = terminal .. " --class com.dotfiles.music -e jellyfin-tui" })
-hl.workspace_rule({ workspace = "special:calendar", on_created_empty = "uwsm app -- gnome-calendar" })
-hl.workspace_rule({ workspace = "special:localsend", on_created_empty = "uwsm app -- localsend" })
+local workspaceLaunchCommands = {
+  ["special:pass"] = pwa .. " \"https://pass.proton.me\"",
+  ["special:dispatch"] = housecallProLaunch .. " && " .. housecallProLaunch,
+  ["special:music"] = terminal .. " --class com.dotfiles.music -e jellyfin-tui",
+  ["special:calendar"] = "uwsm app -- gnome-calendar",
+  ["special:localsend"] = "uwsm app -- localsend",
+}
+
+hl.on("workspace.created", function(workspace)
+  if not workspace.is_empty then return end
+
+  local command = workspaceLaunchCommands[workspace.addressable_name]
+  if command then
+    hl.exec_cmd(command, { workspace = workspace.addressable_name .. " silent" })
+  end
+end)
 
 hl.window_rule({
   match = { class = ".*localsend.*" },

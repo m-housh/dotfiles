@@ -12,7 +12,7 @@ set -euo pipefail
 case ${0##*/} in
   uname)
     [[ $# == 1 && $1 == -n ]] || exit 1
-    echo "${TEST_HOST:-michael-macmini}" ;;
+    echo "${TEST_HOST:-michael-mac-mini}" ;;
   readlink)
     case $2 in
       /sys/bus/i2c/devices/0-003f/driver) echo /sys/bus/i2c/drivers/tps6598x ;;
@@ -63,6 +63,7 @@ expect_failure() {
 reset_fixture
 TEST_PRESENT=1 "$script" > "$TEST_ROOT/output"
 [[ ! -s $TEST_ROOT/log ]] || fail 'visible key was reset'
+TEST_HOST=michael-macmini TEST_PRESENT=1 "$script" > "$TEST_ROOT/output"
 expect_failure TEST_HOST=another-machine
 expect_failure TEST_PORT=/unexpected/port
 expect_failure TEST_SCAN_FAIL=1
