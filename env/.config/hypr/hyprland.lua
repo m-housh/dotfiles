@@ -176,7 +176,7 @@ local workspaceLaunchCommands = {
   ["special:pass"] = pwa .. " \"https://pass.proton.me\"",
   ["special:dispatch"] = housecallProLaunch .. " && " .. housecallProLaunch,
   ["special:music"] = terminal .. " --class com.dotfiles.music -e jellyfin-tui",
-  ["special:calendar"] = "uwsm app -- gnome-calendar",
+  ["special:calendar"] = pwa .. " \"https://calendar.proton.me\"",
   ["special:localsend"] = "uwsm app -- localsend",
 }
 
