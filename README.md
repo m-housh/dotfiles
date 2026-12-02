@@ -189,6 +189,10 @@ Files immediately under `runs/` are package lists consumed by `yay`. Matching
 executable files under `runs/before/` and `runs/after/` perform optional setup
 or teardown.
 
+Calendar uses the Proton Calendar web app through the Hyprland `Super-C`
+shortcut. There is no calendar package run or qcal setup hook. Existing native
+calendar installations are not removed automatically.
+
 Install every package run:
 
 ```bash
