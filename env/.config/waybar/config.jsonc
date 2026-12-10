@@ -17,6 +17,7 @@
   "ext/workspaces": {
     "format": "{name}: {icon}",
     "on-click": "activate",
+    "disable-scroll": true,
     "sort-by-name": true,
     "format-icons": {
       "active": "",

@@ -5,7 +5,7 @@ set -euo pipefail
 # suspend. Do not reset xhci or dwc3 first; they cannot recover this on their own.
 if [[ ${1:-} == --help && $# -eq 1 ]]; then
   echo 'Usage: yubikey-reset'
-  echo 'Recover the YubiKey on the Asahi Mac mini USB-C port 0 after sleep.'
+  echo 'Recover the YubiKey on the Asahi Mac mini USB-C port at controller 0-003f after sleep.'
   echo 'Briefly disconnects everything on that port; requests sudo as needed.'
   exit 0
 fi
@@ -25,10 +25,19 @@ case $(uname -n) in
 esac
 driver=/sys/bus/i2c/drivers/tps6598x
 device=0-003f
+controller=/sys/devices/platform/soc/39b040000.i2c/i2c-0/$device
+[[ $(readlink -e "/sys/bus/i2c/devices/$device") == "$controller" ]] ||
+  fail 'USB-C controller hardware path has changed; inspect it before resetting.'
 [[ $(readlink -e "/sys/bus/i2c/devices/$device/driver") == "$driver" ]] ||
   fail 'Expected USB-C port controller is not bound to tps6598x.'
-[[ $(readlink -e /sys/class/typec/port0) == /sys/devices/platform/soc/39b040000.i2c/i2c-0/0-003f/typec/port0 ]] ||
-  fail 'USB-C port mapping has changed; inspect it before resetting.'
+# Linux can assign a different Type-C port number after boot or rebind.
+shopt -s nullglob
+ports=("$controller"/typec/port[0-9]*)
+(( ${#ports[@]} == 1 )) ||
+  fail 'Expected one USB-C port on the controller; inspect it before resetting.'
+port=${ports[0]##*/}
+[[ $(readlink -e "/sys/class/typec/$port") == "${ports[0]}" ]] ||
+  fail 'USB-C port mapping could not be verified; inspect it before resetting.'
 
 yubikey_present() {
   local devices
@@ -58,7 +67,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-echo "Resetting USB-C port 0 ($device); devices on this port will briefly disconnect..."
+echo "Resetting USB-C $port ($device); devices on this port will briefly disconnect..."
 printf '%s' "$device" | sudo -n tee "$driver/unbind" >/dev/null
 needs_rebind=1
 sleep 2

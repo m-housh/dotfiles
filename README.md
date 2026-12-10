@@ -315,7 +315,7 @@ pcsc_scan -r
 Before installing the updated scripts, run
 `./env/.local/scripts/yubikey-reset` from this repository instead.
 The command accepts the hostnames `michael-mac-mini` and `michael-macmini`. It
-checks the USB-C port mapping, skips the reset if a
+finds the current USB-C port number from the controller’s hardware path and skips the reset if a
 `1050:0407` YubiKey is already visible, and requests sudo to rebind only the
 `tps6598x` controller at `0-003f`. Everything on that USB-C port briefly
 disconnects. Keep this port dedicated to the YubiKey when using the command.

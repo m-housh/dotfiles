@@ -5,7 +5,9 @@ ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 TEST_ROOT=$(mktemp -d)
 trap 'rm -rf -- "$TEST_ROOT"' EXIT
 export TEST_ROOT
-mkdir "$TEST_ROOT/bin"
+TEST_CONTROLLER=/sys/devices/platform/soc/39b040000.i2c/i2c-0/0-003f
+export TEST_CONTROLLER
+mkdir -p "$TEST_ROOT/bin" "$TEST_ROOT$TEST_CONTROLLER/typec/port2"
 cat > "$TEST_ROOT/bin/stub" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -14,9 +16,10 @@ case ${0##*/} in
     [[ $# == 1 && $1 == -n ]] || exit 1
     echo "${TEST_HOST:-michael-mac-mini}" ;;
   readlink)
-    case $2 in
-      /sys/bus/i2c/devices/0-003f/driver) echo /sys/bus/i2c/drivers/tps6598x ;;
-      /sys/class/typec/port0) echo "${TEST_PORT:-/sys/devices/platform/soc/39b040000.i2c/i2c-0/0-003f/typec/port0}" ;;
+    case ${2#"$TEST_ROOT"} in
+      /sys/bus/i2c/devices/0-003f/driver) echo "$TEST_ROOT/sys/bus/i2c/drivers/tps6598x" ;;
+      /sys/bus/i2c/devices/0-003f) echo "$TEST_ROOT$TEST_CONTROLLER" ;;
+      /sys/class/typec/port2) echo "${TEST_PORT:-$TEST_ROOT$TEST_CONTROLLER/typec/port2}" ;;
       *) exit 1 ;;
     esac ;;
   lsusb)
@@ -30,7 +33,7 @@ case ${0##*/} in
     [[ $# == 3 && $1 == -n && $2 == tee ]] || exit 1
     value=$(cat)
     [[ $value == 0-003f ]] || exit 1
-    case $3 in
+    case ${3#"$TEST_ROOT"} in
       /sys/bus/i2c/drivers/tps6598x/unbind) echo unbind >> "$TEST_ROOT/log" ;;
       /sys/bus/i2c/drivers/tps6598x/bind)
         echo bind >> "$TEST_ROOT/log"
@@ -48,7 +51,9 @@ for name in uname readlink lsusb sudo sleep tee; do
   ln -s stub "$TEST_ROOT/bin/$name"
 done
 export PATH="$TEST_ROOT/bin:$PATH"
-script="$ROOT/env/.local/scripts/yubikey-reset"
+script="$TEST_ROOT/yubikey-reset"
+sed "s|/sys/|$TEST_ROOT/sys/|g" "$ROOT/env/.local/scripts/yubikey-reset" > "$script"
+chmod +x "$script"
 fail() { echo "not ok - $*" >&2; exit 1; }
 reset_fixture() {
   rm -f "$TEST_ROOT/detected"
@@ -72,7 +77,8 @@ echo 'ok - visible key and failed preflight never reset the port'
 
 "$script" > "$TEST_ROOT/output"
 [[ $(cat "$TEST_ROOT/log") == $'unbind\nbind' ]] || fail 'incorrect recovery sequence'
-echo 'ok - missing key recovers using only the USB-C controller'
+[[ $(<"$TEST_ROOT/output") == *"Resetting USB-C port2"* ]] || fail 'incorrect port number'
+echo 'ok - missing key recovers using the controller currently mapped to port2'
 
 reset_fixture
 expect_failure TEST_MISSING=1
