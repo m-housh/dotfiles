@@ -328,6 +328,18 @@ no automatic resume hook is installed. If the key is visible on USB but its
 applications cannot reach it, investigate that separately rather than resetting
 the port.
 
+## HPA initialization
+
+Run `hpa-init` to generate shell completions, create the Podman vault secret,
+and clone the playbook and template repositories. It reads the password with
+`gopass show -o ansible/consults`. The default secret name is `vault-pass`;
+set `HPA_VAULT_SECRET_KEY` to use another name.
+
+Initialization is safe to rerun. It regenerates completions, preserves existing
+secrets and repositories, and creates missing data and consult directories.
+Use `hpa-pull` to update repositories. If a required repository directory is
+missing, it reports the path and asks you to run `hpa-init`.
+
 ## Tests
 
 Run every integration test locally with:

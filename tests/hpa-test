@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." >/dev/null && pwd -P)
+TEST_ROOT=$(mktemp -d)
+trap 'rm -rf -- "$TEST_ROOT"' EXIT
+export TEST_ROOT
+export SCRIPTS="$TEST_ROOT/scripts"
+export XDG_CONFIG_HOME="$TEST_ROOT/config"
+export XDG_DATA_HOME="$TEST_ROOT/data"
+export CONSULTS_DIR="$TEST_ROOT/consults"
+export HPA_VAULT_SECRET_KEY=vault-pass
+mkdir -p "$TEST_ROOT/bin" "$SCRIPTS/utils/hpa" "$SCRIPTS/hypr" \
+  "$XDG_CONFIG_HOME/hpa" "$XDG_CONFIG_HOME/aap"
+cp "$ROOT/env/.local/scripts/utils/hpa/hpa.env" "$SCRIPTS/utils/hpa/"
+cat > "$SCRIPTS/hypr/logging" <<'STUB'
+setup-logging() { :; }
+logging() { printf '%s\n' "$*"; }
+STUB
+cat > "$TEST_ROOT/bin/stub" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s %s\n' "${0##*/}" "$*" >> "$TEST_ROOT/calls"
+case ${0##*/} in
+  gopass)
+    [[ $* == 'show -o ansible/consults' ]]
+    [[ ${TEST_GOPASS_FAIL:-0} == 0 ]] || exit 1
+    printf 'fixture password\n' ;;
+  podman)
+    case $1 in
+      secret)
+        case $2 in
+          exists) [[ -f "$TEST_ROOT/secret-$3" ]] ;;
+          create)
+            [[ $4 == - && ! -f "$TEST_ROOT/secret-$3" ]]
+            cat > "$TEST_ROOT/secret-$3" ;;
+          *) exit 1 ;;
+        esac ;;
+      run) printf 'completion\r\n' ;;
+      pull) : ;;
+      *) exit 1 ;;
+    esac ;;
+  git)
+    case $1 in
+      clone) mkdir -p "$3/.git" ;;
+      pull) [[ -d .git ]] ;;
+      *) exit 1 ;;
+    esac ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "$TEST_ROOT/bin/stub"
+for cmd in gopass podman git; do ln -s stub "$TEST_ROOT/bin/$cmd"; done
+export PATH="$TEST_ROOT/bin:$PATH"
+init="$ROOT/env/.local/scripts/hpa-init"
+pull="$ROOT/env/.local/scripts/hpa-pull"
+fail() { echo "not ok - $*" >&2; exit 1; }
+: > "$TEST_ROOT/calls"
+
+"$init" --help > "$TEST_ROOT/output"
+"$pull" --help > "$TEST_ROOT/output"
+[[ ! -s "$TEST_ROOT/calls" ]] || fail 'help invoked external services'
+echo 'ok - help has no Podman, Git, or password-store calls'
+
+"$init" bash "$TEST_ROOT/completion" > "$TEST_ROOT/output"
+[[ $(cat "$TEST_ROOT/secret-vault-pass") == 'fixture password' ]] || fail 'incorrect secret'
+[[ $(cat "$TEST_ROOT/completion") == completion ]] || fail 'incorrect completion'
+[[ -d "$CONSULTS_DIR" ]] || fail 'missing consult directory'
+for repo in playbook template airflow-assessment-template; do
+  [[ -d "$XDG_DATA_HOME/hpa/$repo/.git" ]] || fail "missing $repo"
+done
+: > "$TEST_ROOT/calls"
+TEST_GOPASS_FAIL=1 "$init" bash "$TEST_ROOT/completion" > "$TEST_ROOT/output"
+if grep -Eq '^(gopass |git clone |podman secret create )' "$TEST_ROOT/calls"; then
+  fail 'rerun tried to recreate existing resources'
+fi
+echo 'ok - initialization succeeds twice and preserves existing resources'
+
+HPA_VAULT_SECRET_KEY=custom-vault "$init" bash "$TEST_ROOT/completion" > "$TEST_ROOT/output"
+[[ $(cat "$TEST_ROOT/secret-custom-vault") == 'fixture password' ]] || fail 'custom secret ignored'
+if TEST_GOPASS_FAIL=1 HPA_VAULT_SECRET_KEY=failed-vault \
+  "$init" bash "$TEST_ROOT/completion" > "$TEST_ROOT/output" 2>&1; then
+  fail 'password-store failure was ignored'
+fi
+[[ ! -f "$TEST_ROOT/secret-failed-vault" ]] || fail 'created secret after failed password lookup'
+echo 'ok - custom secret names work and failed lookups do not create secrets'
+
+"$pull" --all > "$TEST_ROOT/output"
+[[ -s "$XDG_CONFIG_HOME/hpa/.lastpull" && -s "$XDG_CONFIG_HOME/aap/.lastpull" ]] ||
+  fail 'successful pull did not record timestamps'
+for repo in playbook template airflow-assessment-template; do
+  if [[ $repo == playbook ]]; then flag=--playbook; else flag=--template; fi
+  mv "$XDG_DATA_HOME/hpa/$repo" "$TEST_ROOT/saved-repo"
+  printf 'unchanged\n' > "$XDG_CONFIG_HOME/hpa/.lastpull"
+  if "$pull" "$flag" > "$TEST_ROOT/output" 2>&1; then
+    fail "pull succeeded without $repo"
+  fi
+  grep -F "$XDG_DATA_HOME/hpa/$repo" "$TEST_ROOT/output" >/dev/null ||
+    fail 'missing repository path not reported'
+  grep -F 'Run hpa-init' "$TEST_ROOT/output" >/dev/null ||
+    fail 'missing initialization advice'
+  [[ $(cat "$XDG_CONFIG_HOME/hpa/.lastpull") == unchanged ]] ||
+    fail 'failed pull recorded success'
+  mv "$TEST_ROOT/saved-repo" "$XDG_DATA_HOME/hpa/$repo"
+done
+echo 'ok - pulls succeed with repositories and report each missing directory'
+echo '1..4'
