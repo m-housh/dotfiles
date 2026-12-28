@@ -43,6 +43,11 @@ pull-repo() {
 		log --error "Directory not supplied to pull git repo." &&
 		exit 1
 
+	if [[ ! -d "$dir" ]]; then
+		log --error "Repository directory missing: '$dir'. Run hpa-init first." >&2
+		exit 1
+	fi
+
 	pushd "$dir" &>/dev/null || exit 1
 	(
 		git pull

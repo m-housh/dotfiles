@@ -16,8 +16,8 @@ LOG_FILE=${LOG_FILE:-"$LOG_LABEL.log"}
 usage() {
 	cat <<EOF
 
-Setup dependencies for running hpa script in docker.  This only needs to be
-ran once on a new machine.
+Setup dependencies for running hpa script in Podman. Safe to run again;
+existing vault secrets and repositories are preserved.
 
 USAGE:
   $ $THIS <flags> <shell> <completion-file>
@@ -64,9 +64,14 @@ generate-completion() {
 }
 
 generate-secret() {
+	if podman secret exists "$HPA_VAULT_SECRET_KEY"; then
+		log "Vault secret already exists for key: '$HPA_VAULT_SECRET_KEY'"
+		return 0
+	fi
+
 	log "Generating vault secret for key: '$HPA_VAULT_SECRET_KEY'"
 	local secret
-	secret="$(pass -c ansible/vault-pass)"
+	secret="$(gopass show -o ansible/consults)"
 	printf "%s" "$secret" | podman secret create "$HPA_VAULT_SECRET_KEY" -
 }
 
@@ -89,10 +94,16 @@ else
 
 	log "Generating directories, if they don't exist."
 	mkdir -p "$HPA_CONSULTS_DIR" &>/dev/null
-	mkdir "$HPA_DATA_DIR" &>/dev/null
+	mkdir -p "$HPA_DATA_DIR" &>/dev/null
 
 	log "Cloning required template and playbook, if they don't exist"
-	[[ ! -d "$HPA_PLAYBOOK_DIR" ]] && git clone "$HPA_PLAYBOOK_URL" "$HPA_PLAYBOOK_DIR"
-	[[ ! -d "$HPA_CONSULT_TEMPLATE_DIR" ]] && git clone "$HPA_CONSULT_TEMPLATE_URL" "$HPA_CONSULT_TEMPLATE_DIR"
-	[[ ! -d "$HPA_AIRFLOW_TEMPLATE_DIR" ]] && git clone "$HPA_AIRFLOW_TEMPLATE_URL" "$HPA_AIRFLOW_TEMPLATE_DIR"
+	if [[ ! -d "$HPA_PLAYBOOK_DIR" ]]; then
+		git clone "$HPA_PLAYBOOK_URL" "$HPA_PLAYBOOK_DIR"
+	fi
+	if [[ ! -d "$HPA_CONSULT_TEMPLATE_DIR" ]]; then
+		git clone "$HPA_CONSULT_TEMPLATE_URL" "$HPA_CONSULT_TEMPLATE_DIR"
+	fi
+	if [[ ! -d "$HPA_AIRFLOW_TEMPLATE_DIR" ]]; then
+		git clone "$HPA_AIRFLOW_TEMPLATE_URL" "$HPA_AIRFLOW_TEMPLATE_DIR"
+	fi
 fi
