@@ -29,15 +29,15 @@ usage() {
 A utility script to generate a new home performance assessment project or
 airflow assessment project.
 
-All output from the 'hpa' command get suppressed so that this script can
-be piped / used to automatically cd into the directory after creation to
-quickly get to work on the new project.
+Only the created directory is printed to stdout so this script can be used
+to automatically cd into the project. Warnings and errors go to stderr.
 
 This generates projects directories with the format of '2025.11.06.Customer',
 will appropriately set the directory to use inside the docker container used
 to generate the project, and then echo the local directory that was created.
 
-It also initializes the project as a git repository.
+It also initializes the project as a git repository. If pushing fails, the
+local project is kept and a warning explains how to push later.
 
 USAGE:
   $ $THIS <flags> <customer>
@@ -61,7 +61,7 @@ EOF
 
 # Logging utility function, use in place of echo.
 log() {
-	logging log --source "$THIS_FILE" "$@"
+	logging log --source "$THIS_FILE" "$@" >&2
 }
 
 create() {
@@ -83,23 +83,22 @@ create() {
 		script="$SCRIPTS/hpa"
 	fi
 
-	[[ ! -f $SCRIPTS/hpa ]] &&
+	[[ ! -f $script ]] &&
 		log --error "Unable to find the script: '$script'." &&
 		exit 1
 
 	log "Using script: '$script'"
 
-	container_dir=$(
-		"$script" create --quiet "/consults/$date_opt.$customer.$suffix"
-	)
+	container_dir="/consults/$date_opt.$customer.$suffix"
+	if ! "$script" create --quiet "$container_dir" >/dev/null; then
+		log --error "Could not create project: '$container_dir'"
+		return 1
+	fi
 	echo "$HPA_CONSULTS_DIR/$(basename "$container_dir")"
 }
 
 initialize-git() {
-	local dir
-	read -r dir
-
-	dir=$(echo "$dir" | tr -d '\r' | head -1)
+	local dir=$1
 
 	if [[ $no_git_flag == "0" ]]; then
 
@@ -111,7 +110,7 @@ initialize-git() {
 
 		pushd "$dir" &>/dev/null || exit 1
 		(
-			git init
+			git init --initial-branch=main
 			git lfs install
 			git lfs track '*.png'
 			git lfs track '*.pdf'
@@ -119,9 +118,11 @@ initialize-git() {
 			git commit --all --message="Initial commit"
 			git remote add origin "$HPA_CONSULT_ORIGIN_BASE_URL/$(basename "$dir")"
 			if [[ $no_push_flag == "0" ]]; then
-				git push --set-upstream origin main
+				if ! git push --set-upstream origin main; then
+					log --warning "Could not push '$dir'. The project and initial commit are saved locally. From the project directory, run 'git push --set-upstream origin main' when connected."
+				fi
 			fi
-		) &>/dev/null
+		) >&2
 		popd &>/dev/null
 	else
 		log "Skipping git initialization"
@@ -138,7 +139,7 @@ initialize-git() {
 source "$SCRIPTS/hypr/logging"
 setup-logging "$LOG_FILE" "$LOG_LABEL"
 
-declare customer output
+customer=""
 
 while [[ $# -gt 0 ]]; do
 	if [[ $1 == "-h" ]] || [[ $1 == "--help" ]]; then
@@ -158,5 +159,5 @@ while [[ $# -gt 0 ]]; do
 	shift
 done
 
-output=$(create "$customer" | initialize-git)
-echo "$output"
+output=$(create "$customer")
+initialize-git "$output"
