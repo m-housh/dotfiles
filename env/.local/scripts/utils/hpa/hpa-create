@@ -51,7 +51,7 @@ FLAGS:
 
 ENVIRONMENT:
   CONSULTS_DIR:             Sets the location of new projects 
-                            (default: ~/work/consults)
+                            (default: \$XDG_DATA_HOME/consults, or ~/.local/share/consults)
 
   CONSULT_ORIGIN_BASE_URL:  Sets the base url for the project git origin.
                             (default: ssh://git@git.housh.dev:2222/consults)
