@@ -34,11 +34,18 @@ if echo "$HPA_DOCKER_IMAGE" | grep -vq "localhost"; then
 	diff=$((curr - last_pull))
 
 	if [[ $HPA_AUTO_PULL == "1" ]] && [[ $diff -gt "$HPA_AUTO_PULL_INTERVAL" ]]; then
-		. "$SCRIPTS/hpa-pull" "$HPA_AUTO_PULL_OPTS"
+		# Use a separate shell so failed updates stop before recording success.
+		if ! bash "$SCRIPTS/hpa-pull" "$HPA_AUTO_PULL_OPTS" >&2; then
+			printf 'Warning: HPA could not update the image or repositories; trying local copies. Run hpa-pull --all when connected.\n' >&2
+			if ! podman image exists "$HPA_DOCKER_IMAGE:$HPA_DOCKER_TAG"; then
+				printf 'Error: HPA image %s:%s is not available locally. Run hpa-init and hpa-pull --all while connected.\n' "$HPA_DOCKER_IMAGE" "$HPA_DOCKER_TAG" >&2
+				exit 1
+			fi
+		fi
 	fi
 fi
 
-podman run --rm --interactive --tty \
+podman run --pull=missing --rm --interactive --tty \
 	--volume "$HPA_AIRFLOW_CONFIG_DIR":/root/.config/hpa:ro \
 	--volume "$HPA_DATA_DIR":/root/.local/share/hpa:ro \
 	--volume "$HPA_CONSULTS_DIR":/consults \

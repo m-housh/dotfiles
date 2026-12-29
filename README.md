@@ -340,6 +340,28 @@ secrets and repositories, and creates missing data and consult directories.
 Use `hpa-pull` to update repositories. If a required repository directory is
 missing, it reports the path and asks you to run `hpa-init`.
 
+For offline work, set `CONSULTS_DIR` to a local directory in the laptop's
+`~/.local/share/zsh/env.zsh`, for example `export CONSULTS_DIR="$HOME/consults-local"`.
+The default `~/work/consults` is on a network mount on machines configured by
+the system setup hook. Copy or clone existing projects locally before leaving,
+including any Git LFS files needed for the job, and run HPA from the local project
+directory. Changing `CONSULTS_DIR` does not copy existing projects.
+
+While connected, run `hpa-init` and `hpa-pull --all` as your normal user to
+prepare the image, vault secret, playbook, and templates. When an automatic
+update fails, `hpa` and `aap` warn and continue using local copies. They cannot
+run offline without a cached image and the required local files. Failed updates
+do not advance the last successful pull timestamp; another invocation will retry.
+Use `HPA_AUTO_PULL=0` to skip update attempts entirely when desired.
+
+`hpa-create CustomerName` keeps the new project and its initial commit if the
+push fails, prints a warning to stderr, and returns the local project path on
+stdout. Local creation or commit failures still fail the command. Use
+`hpa-create --no-push CustomerName` to skip the push attempt. Commit your work
+locally, then run `git push --set-upstream origin main` from the project directory
+when back online. Run `hpa-pull --all` to refresh the image and templates; this
+does not push customer projects.
+
 ## Tests
 
 Run every integration test locally with:

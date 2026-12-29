@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." >/dev/null && pwd -P)
+TEST_ROOT=$(mktemp -d)
+trap 'rm -rf -- "$TEST_ROOT"' EXIT
+export TEST_ROOT
+export REAL_GIT
+REAL_GIT=$(command -v git)
+export SCRIPTS="$TEST_ROOT/scripts"
+export XDG_CONFIG_HOME="$TEST_ROOT/config"
+export XDG_DATA_HOME="$TEST_ROOT/data"
+export CONSULTS_DIR="$TEST_ROOT/local consults"
+export CONSULT_ORIGIN_BASE_URL='ssh://git@example.invalid/consults'
+export HPA_DOCKER_IMAGE=example.invalid/hpa HPA_DOCKER_TAG=test HPA_AUTO_PULL=1
+export HPA_VAULT_SECRET_KEY=vault-pass
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TEST_ROOT/gitconfig"
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+mkdir -p "$SCRIPTS/utils/hpa" "$SCRIPTS/hypr" "$TEST_ROOT/bin" \
+  "$XDG_CONFIG_HOME/hpa" "$XDG_CONFIG_HOME/aap" "$CONSULTS_DIR"
+cp "$ROOT"/env/.local/scripts/{hpa,aap,hpa-pull,hpa-create} "$SCRIPTS/"
+cp "$ROOT"/env/.local/scripts/utils/hpa/{hpa.env,hpa-create} "$SCRIPTS/utils/hpa/"
+cat > "$GIT_CONFIG_GLOBAL" <<'CONFIG'
+[user]
+  name = Test User
+  email = test@example.invalid
+[init]
+  defaultBranch = master
+[commit]
+  gpgSign = false
+CONFIG
+for repo in playbook template airflow-assessment-template; do
+  mkdir -p "$XDG_DATA_HOME/hpa/$repo/.git"
+done
+cat > "$SCRIPTS/hypr/logging" <<'STUB'
+setup-logging() { :; }
+logging() { printf '%s\n' "$*"; }
+STUB
+cat > "$TEST_ROOT/bin/stub" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s %s\n' "${0##*/}" "$*" >> "$TEST_ROOT/calls"
+case ${0##*/} in
+  podman)
+    case $1 in
+      pull)
+        if [[ ${TEST_PULL_FAIL:-0} == 1 ]]; then echo 'image registry unavailable' >&2; exit 1; fi
+        echo 'image updated' ;;
+      image) [[ $2 == exists && ${TEST_IMAGE_MISSING:-0} == 0 ]] ;;
+      run)
+        if [[ ${TEST_RUN_FAIL:-0} == 1 ]]; then echo 'container failed' >&2; exit 9; fi
+        args=("$@")
+        count=${#args[@]}
+        if [[ ${args[count-3]} == create ]]; then
+          dir=${args[count-1]}
+          mkdir -p "$CONSULTS_DIR/${dir#/consults/}"
+          printf 'assessment\n' > "$CONSULTS_DIR/${dir#/consults/}/report.md"
+          printf '%s\r\n' "$dir"
+        else
+          echo 'container output'
+        fi ;;
+      *) exit 1 ;;
+    esac ;;
+  git)
+    case $1 in
+      pull)
+        if [[ ${TEST_REPO_PULL_FAIL:-0} == 1 ]]; then echo 'git remote unavailable' >&2; exit 1; fi
+        echo 'repository updated' ;;
+      push)
+        if [[ ${TEST_PUSH_FAIL:-0} == 1 ]]; then echo 'push remote unavailable' >&2; exit 1; fi ;;
+      lfs) : ;;
+      commit)
+        if [[ ${TEST_COMMIT_FAIL:-0} == 1 ]]; then echo 'commit failed' >&2; exit 1; fi
+        exec "$REAL_GIT" "$@" ;;
+      *) exec "$REAL_GIT" "$@" ;;
+    esac ;;
+  gum)
+    # Model the spinner's combined child output, including its exit status.
+    while [[ $1 != -- ]]; do shift; done
+    shift
+    "$@" 2>&1 ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "$TEST_ROOT/bin/stub"
+for cmd in podman git gum; do ln -s stub "$TEST_ROOT/bin/$cmd"; done
+export PATH="$TEST_ROOT/bin:$PATH"
+cd "$CONSULTS_DIR"
+fail() { echo "not ok - $*" >&2; exit 1; }
+reset_pull() {
+  printf '0\n' > "$XDG_CONFIG_HOME/hpa/.lastpull"
+  printf '0\n' > "$XDG_CONFIG_HOME/aap/.lastpull"
+  : > "$TEST_ROOT/calls"
+}
+assert_contains() { grep -F -- "$2" "$1" >/dev/null || fail "missing '$2' in $1"; }
+assert_no_call() {
+  if grep -E -- "$1" "$TEST_ROOT/calls" >/dev/null; then fail "unexpected call: $1"; fi
+}
+
+for wrapper in hpa aap; do
+  for failure in TEST_PULL_FAIL TEST_REPO_PULL_FAIL; do
+    reset_pull
+    env "$failure=1" "$SCRIPTS/$wrapper" --help > "$TEST_ROOT/out" 2> "$TEST_ROOT/err"
+    [[ $(cat "$TEST_ROOT/out") == 'container output' ]] || fail 'update output leaked to stdout'
+    assert_contains "$TEST_ROOT/err" 'Warning: HPA could not update'
+    assert_contains "$TEST_ROOT/calls" 'podman run --pull=missing'
+    for config in hpa aap; do
+      [[ $(cat "$XDG_CONFIG_HOME/$config/.lastpull") == 0 ]] || fail 'failed update recorded success'
+    done
+  done
+  reset_pull
+  "$SCRIPTS/$wrapper" --help > "$TEST_ROOT/out" 2> "$TEST_ROOT/err"
+  [[ $(cat "$TEST_ROOT/out") == 'container output' ]] || fail 'successful update polluted stdout'
+  [[ $(cat "$XDG_CONFIG_HOME/$wrapper/.lastpull") != 0 ]] || fail 'successful update not recorded'
+  : > "$TEST_ROOT/calls"
+  "$SCRIPTS/$wrapper" --help > "$TEST_ROOT/out" 2> "$TEST_ROOT/err"
+  assert_no_call '^(podman pull|git pull)'
+  reset_pull
+  HPA_AUTO_PULL=0 "$SCRIPTS/$wrapper" --help > "$TEST_ROOT/out" 2> "$TEST_ROOT/err"
+  assert_no_call '^(podman pull|git pull)'
+  reset_pull
+  if TEST_PULL_FAIL=1 TEST_IMAGE_MISSING=1 "$SCRIPTS/$wrapper" --help > "$TEST_ROOT/out" 2> "$TEST_ROOT/err"; then
+    fail 'missing image accepted after failed update'
+  fi
+  assert_contains "$TEST_ROOT/err" 'not available locally'
+  assert_no_call '^podman run'
+  reset_pull
+  status=0
+  TEST_PULL_FAIL=1 TEST_RUN_FAIL=1 "$SCRIPTS/$wrapper" --help > "$TEST_ROOT/out" 2> "$TEST_ROOT/err" || status=$?
+  [[ $status == 9 ]] || fail 'container failure hidden'
+done
+echo 'ok - both launchers fall back locally, preserve update timestamps, and report missing images and run failures'
+
+reset_pull
+if TEST_PULL_FAIL=1 "$SCRIPTS/hpa-pull" --all > "$TEST_ROOT/out" 2> "$TEST_ROOT/err"; then
+  fail 'explicit pull failure ignored'
+fi
+[[ $(cat "$XDG_CONFIG_HOME/hpa/.lastpull") == 0 ]] || fail 'failed explicit pull recorded success'
+echo 'ok - explicit hpa-pull still fails when offline'
+
+for mode in online offline; do
+  reset_pull
+  offline=0
+  [[ $mode != offline ]] || offline=1
+  customer="$mode Customer's home"
+  TEST_PULL_FAIL=$offline TEST_PUSH_FAIL=$offline "$SCRIPTS/hpa-create" --date 2026.12.29 "$customer" > "$TEST_ROOT/out" 2> "$TEST_ROOT/err"
+  project="$CONSULTS_DIR/2026.12.29.$customer.HPA"
+  [[ $(cat "$TEST_ROOT/out") == "$project" ]] || fail 'creation did not return only the exact path'
+  [[ $("$REAL_GIT" -C "$project" branch --show-current) == main ]] || fail 'wrong initial branch'
+  [[ $("$REAL_GIT" -C "$project" log -1 --format=%s) == 'Initial commit' ]] || fail 'missing initial commit'
+  [[ $("$REAL_GIT" -C "$project" remote get-url origin) == "$CONSULT_ORIGIN_BASE_URL/$(basename "$project")" ]] || fail 'wrong origin'
+  [[ -z $("$REAL_GIT" -C "$project" status --porcelain) ]] || fail 'uncommitted project files'
+  assert_contains "$TEST_ROOT/calls" 'git push --set-upstream origin main'
+  if [[ $mode == offline ]]; then
+    assert_contains "$TEST_ROOT/err" 'Warning: HPA could not update'
+    assert_contains "$TEST_ROOT/err" 'Could not push'
+    assert_contains "$TEST_ROOT/err" 'git push --set-upstream origin main'
+  fi
+done
+echo 'ok - online and offline creation preserve Git history, origin, quoted names, warnings, and path output'
+
+reset_pull
+HPA_AUTO_PULL=0 "$SCRIPTS/hpa-create" --no-push --airflow --date 2026.12.29 Airflow > "$TEST_ROOT/out" 2> "$TEST_ROOT/err"
+[[ $(cat "$TEST_ROOT/out") == "$CONSULTS_DIR/2026.12.29.Airflow.AAP" ]] || fail 'wrong airflow path'
+assert_no_call '^git push'
+reset_pull
+HPA_AUTO_PULL=0 "$SCRIPTS/hpa-create" --no-git NoGit > "$TEST_ROOT/out" 2> "$TEST_ROOT/err"
+assert_no_call '^git '
+echo 'ok - no-push, no-git, and airflow options remain supported'
+
+for failure in TEST_RUN_FAIL TEST_COMMIT_FAIL; do
+  reset_pull
+  if env HPA_AUTO_PULL=0 "$failure=1" "$SCRIPTS/hpa-create" "$failure" > "$TEST_ROOT/out" 2> "$TEST_ROOT/err"; then
+    fail "$failure was hidden"
+  fi
+  [[ ! -s "$TEST_ROOT/out" ]] || fail 'failed creation printed a success path'
+  [[ -s "$TEST_ROOT/err" ]] || fail 'failed creation lost diagnostics'
+  assert_no_call '^git push'
+done
+echo 'ok - generation and commit failures reach the caller without a success path'
+echo '1..5'
