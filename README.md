@@ -340,12 +340,18 @@ secrets and repositories, and creates missing data and consult directories.
 Use `hpa-pull` to update repositories. If a required repository directory is
 missing, it reports the path and asks you to run `hpa-init`.
 
-For offline work, set `CONSULTS_DIR` to a local directory in the laptop's
-`~/.local/share/zsh/env.zsh`, for example `export CONSULTS_DIR="$HOME/consults-local"`.
-The default `~/work/consults` is on a network mount on machines configured by
-the system setup hook. Copy or clone existing projects locally before leaving,
-including any Git LFS files needed for the job, and run HPA from the local project
-directory. Changing `CONSULTS_DIR` does not copy existing projects.
+Projects default to `$XDG_DATA_HOME/consults`, or `~/.local/share/consults` when
+`XDG_DATA_HOME` is unset or empty. `hpa-init` creates the directory and prints its
+location. No laptop-specific environment setting is needed. `CONSULTS_DIR` can
+override the location, for example `export CONSULTS_DIR="$HOME/work/consults"`
+in `~/.local/share/zsh/env.zsh` to keep using the network mount on an office machine.
+`HPA_CONSULTS_DIR` is the derived path used internally, not a separate override.
+
+Existing projects are not moved automatically. Copy or clone the projects you
+need into the local directory before leaving, including any Git LFS files needed
+for the job, and run HPA from the local project directory. If `CONSULTS_DIR` already
+points at the network mount, remove that override to use the new default. The
+default also assumes `XDG_DATA_HOME` is on local storage.
 
 While connected, run `hpa-init` and `hpa-pull --all` as your normal user to
 prepare the image, vault secret, playbook, and templates. When an automatic
@@ -360,7 +366,11 @@ stdout. Local creation or commit failures still fail the command. Use
 `hpa-create --no-push CustomerName` to skip the push attempt. Commit your work
 locally, then run `git push --set-upstream origin main` from the project directory
 when back online. Run `hpa-pull --all` to refresh the image and templates; this
-does not push customer projects.
+does not push customer projects. To resume report writing on the desktop, clone
+the pushed repository into that machine's consults directory, or pull into an
+existing local clone. Commit and push later desktop changes before pulling them
+on the laptop. Git provides the handoff between the two local working copies;
+committing alone does not make changes available on the other machine.
 
 ## Tests
 

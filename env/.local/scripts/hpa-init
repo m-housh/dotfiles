@@ -31,7 +31,7 @@ DEFAULTS:
 
 ENVIRONMENT:
   CONSULTS_DIR:         Set the directory where consults / projects are stored.
-                        (default: '~/work/consults')
+                        (default: \$XDG_DATA_HOME/consults, or ~/.local/share/consults)
 
   HPA_DOCKER_TAG:       Set the docker image tag to use for the hpa docker image
                         (default: 'latest')
@@ -94,6 +94,7 @@ else
 
 	log "Generating directories, if they don't exist."
 	mkdir -p "$HPA_CONSULTS_DIR" &>/dev/null
+	log --echo "Consult projects directory: $HPA_CONSULTS_DIR"
 	mkdir -p "$HPA_DATA_DIR" &>/dev/null
 
 	log "Cloning required template and playbook, if they don't exist"

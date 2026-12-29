@@ -66,6 +66,8 @@ echo 'ok - help has no Podman, Git, or password-store calls'
 [[ $(cat "$TEST_ROOT/secret-vault-pass") == 'fixture password' ]] || fail 'incorrect secret'
 [[ $(cat "$TEST_ROOT/completion") == completion ]] || fail 'incorrect completion'
 [[ -d "$CONSULTS_DIR" ]] || fail 'missing consult directory'
+grep -F "Consult projects directory: $CONSULTS_DIR" "$TEST_ROOT/output" >/dev/null ||
+  fail 'explicit consult directory not reported'
 for repo in playbook template airflow-assessment-template; do
   [[ -d "$XDG_DATA_HOME/hpa/$repo/.git" ]] || fail "missing $repo"
 done
@@ -75,6 +77,30 @@ if grep -Eq '^(gopass |git clone |podman secret create )' "$TEST_ROOT/calls"; th
   fail 'rerun tried to recreate existing resources'
 fi
 echo 'ok - initialization succeeds twice and preserves existing resources'
+
+# Initialize without a machine-specific override, including a spaced XDG path.
+local_data="$TEST_ROOT/local data"
+env -u CONSULTS_DIR XDG_DATA_HOME="$local_data" \
+  "$init" bash "$TEST_ROOT/completion" > "$TEST_ROOT/output"
+[[ -d "$local_data/consults" ]] || fail 'missing default local consult directory'
+grep -F "Consult projects directory: $local_data/consults" "$TEST_ROOT/output" >/dev/null ||
+  fail 'default consult directory not reported'
+printf 'existing project\n' > "$local_data/consults/project.txt"
+CONSULTS_DIR='' XDG_DATA_HOME="$local_data" \
+  "$init" bash "$TEST_ROOT/completion" > "$TEST_ROOT/output"
+[[ $(cat "$local_data/consults/project.txt") == 'existing project' ]] ||
+  fail 'initialization changed an existing local project'
+
+# Resolve the HOME fallback without creating anything outside the fixture.
+# Expand HPA_CONSULTS_DIR only after sourcing the environment in the child shell.
+# shellcheck disable=SC2016
+resolved=$(env -u CONSULTS_DIR -u XDG_DATA_HOME bash -c \
+  '. "$1"; printf "%s\n" "$HPA_CONSULTS_DIR"' bash "$SCRIPTS/utils/hpa/hpa.env")
+[[ $resolved == "$HOME/.local/share/consults" ]] || fail 'missing HOME fallback'
+resolved=$(CONSULTS_DIR='' XDG_DATA_HOME='' bash -c \
+  '. "$1"; printf "%s\n" "$HPA_CONSULTS_DIR"' bash "$SCRIPTS/utils/hpa/hpa.env")
+[[ $resolved == "$HOME/.local/share/consults" ]] || fail 'empty settings did not use HOME fallback'
+echo 'ok - initialization creates and reports local defaults, preserves projects, and resolves unset or empty settings'
 
 HPA_VAULT_SECRET_KEY=custom-vault "$init" bash "$TEST_ROOT/completion" > "$TEST_ROOT/output"
 [[ $(cat "$TEST_ROOT/secret-custom-vault") == 'fixture password' ]] || fail 'custom secret ignored'
@@ -104,4 +130,4 @@ for repo in playbook template airflow-assessment-template; do
   mv "$TEST_ROOT/saved-repo" "$XDG_DATA_HOME/hpa/$repo"
 done
 echo 'ok - pulls succeed with repositories and report each missing directory'
-echo '1..4'
+echo '1..5'
